@@ -87,6 +87,10 @@ pub struct UsageData {
     pub monthly: Option<UsageSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credits: Option<CreditsSection>,
+    /// Banked rate limit resets the account can still redeem (Codex only).
+    /// `None` means the provider did not report a count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banked_resets: Option<u64>,
     /// Additional API quotas, exposed only through opt-in theme bindings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<UsageLimit>,

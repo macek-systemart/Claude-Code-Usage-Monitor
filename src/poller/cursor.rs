@@ -383,6 +383,7 @@ fn cursor_usage_from_plan(
         weekly_label: Some("API".into()),
         monthly: None,
         credits: None,
+        banked_resets: None,
         stale: false,
         ..Default::default()
     })

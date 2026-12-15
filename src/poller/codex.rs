@@ -12,6 +12,7 @@ use crate::models::{CodexCreditsState, CreditsSection, UsageData, UsageSection};
 
 const CODEX_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+const CREATE_NEW_CONSOLE: u32 = 0x00000010;
 
 #[derive(Deserialize)]
 struct CodexAuthFile {
@@ -29,6 +30,9 @@ pub(super) struct CodexUsageResponse {
     rate_limit: Option<Option<Box<CodexRateLimitDetails>>>,
     spend_control: Option<CodexSpendControl>,
     credits: Option<Option<Box<CodexCredits>>>,
+    /// Untyped so that a change to this undocumented field cannot fail the
+    /// whole usage poll.
+    rate_limit_reset_credits: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -179,7 +183,13 @@ fn codex_usage_from_response_at(
     if details.is_none() && monthly.is_none() {
         return None;
     }
-    let mut data = UsageData::default();
+    let mut data = UsageData {
+        banked_resets: response
+            .rate_limit_reset_credits
+            .as_ref()
+            .and_then(|resets| resets.get("available_count")?.as_u64()),
+        ..Default::default()
+    };
     let limit_reached = details
         .as_ref()
         .is_some_and(|details| details.limit_reached);
@@ -435,6 +445,30 @@ fn cli_refresh_codex_token(directory: &Path) {
     wait_for_refresh(&mut child);
 }
 
+/// Starts an interactive `codex login` for one account. The console stays
+/// visible because it prints the sign-in link, which is the only way to finish
+/// in a browser other than the default one. The credential watcher notices the
+/// new login, so nothing has to wait for this process.
+pub fn start_codex_login(directory: &Path) {
+    if let Err(error) = std::fs::create_dir_all(directory) {
+        diagnose::log_error("unable to create the Codex config directory", error);
+        return;
+    }
+    if let Err(error) = codex_login_command(directory).spawn() {
+        diagnose::log_error("unable to start codex login", error);
+    }
+}
+
+fn codex_login_command(directory: &Path) -> Command {
+    let mut command = Command::new("cmd.exe");
+    command
+        // Keep the window open on failure so the reason can be read.
+        .raw_arg("/d /c codex login || pause")
+        .env("CODEX_HOME", directory)
+        .creation_flags(CREATE_NEW_CONSOLE);
+    command
+}
+
 fn resolve_windows_codex_path() -> String {
     for name in ["codex.cmd", "codex.ps1", "codex.exe", "codex"] {
         if Command::new(name)
@@ -506,6 +540,15 @@ mod tests {
             credit_state_file_name(first, None),
             credit_state_file_name(second, None)
         );
+    }
+
+    #[test]
+    fn login_targets_the_account_directory_instead_of_the_inherited_one() {
+        let directory = Path::new("C:\\account-tests\\work");
+        let command = codex_login_command(directory);
+        assert!(command
+            .get_envs()
+            .any(|(name, value)| name == "CODEX_HOME" && value == Some(directory.as_os_str())));
     }
 
     fn usage_from_json(json: &str) -> UsageData {
@@ -662,6 +705,36 @@ mod tests {
         assert!(data.session.resets_at.is_none());
         assert!(data.weekly.available);
         assert!(!data.session.available);
+    }
+
+    #[test]
+    fn banked_resets_are_read_without_risking_the_rest_of_the_poll() {
+        for (field, expected) in [
+            (
+                r#", "rate_limit_reset_credits": {"available_count": 2, "applicable_available_count": 0}"#,
+                Some(2),
+            ),
+            (
+                r#", "rate_limit_reset_credits": {"available_count": 0}"#,
+                Some(0),
+            ),
+            (r#", "rate_limit_reset_credits": null"#, None),
+            (r#", "rate_limit_reset_credits": {}"#, None),
+            (r#", "rate_limit_reset_credits": "unexpected""#, None),
+            (
+                r#", "rate_limit_reset_credits": {"available_count": null}"#,
+                None,
+            ),
+            ("", None),
+        ] {
+            let data = usage_from_json(&format!(
+                r#"{{"rate_limit": {{"primary_window": {{
+                    "used_percent": 40, "limit_window_seconds": 604800, "reset_at": 1787198224
+                }}}}{field}}}"#
+            ));
+            assert_eq!(data.banked_resets, expected, "{field}");
+            assert_eq!(data.weekly.percentage, 40.0, "{field}");
+        }
     }
 
     #[test]

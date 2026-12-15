@@ -289,6 +289,11 @@ fn account_settings(
                 })) {
                     if let Some(error) = account.error {
                         ui.colored_label(egui::Color32::from_rgb(196, 112, 32), account_error_message(error, language));
+                        if let Some(directory) = codex_login_directory(provider, profile, error) {
+                            if ui.button(language.text("Sign in")).clicked() {
+                                crate::poller::start_codex_login(&directory);
+                            }
+                        }
                     }
                     if let Some(usage) = &account.usage {
                         if usage.stale { ui.weak(language.text("Last known usage")); }
@@ -326,6 +331,27 @@ fn account_settings(
     changed
 }
 
+/// Where `codex login` has to write to repair this account, or `None` when
+/// signing in would not help or the credentials are not a Codex CLI login.
+fn codex_login_directory(
+    provider: ProviderId,
+    profile: &crate::accounts::AccountProfile,
+    error: crate::poller::PollError,
+) -> Option<std::path::PathBuf> {
+    if provider != ProviderId::Codex
+        || !(error.is_auth() || error == crate::poller::PollError::NoCredentials)
+    {
+        return None;
+    }
+    let path = match profile.credential_path(provider).ok()? {
+        Some(path) => path,
+        None => crate::accounts::default_credential_path(provider)?,
+    };
+    path.file_name()
+        .is_some_and(|name| name == "auth.json")
+        .then(|| path.parent().map(std::path::Path::to_path_buf))?
+}
+
 fn account_error_message(error: crate::poller::PollError, language: LanguageId) -> String {
     error.message(language)
 }
@@ -333,6 +359,44 @@ fn account_error_message(error: crate::poller::PollError, language: LanguageId) 
 #[cfg(test)]
 mod account_status_tests {
     use super::*;
+
+    #[test]
+    fn sign_in_is_offered_only_for_codex_logins_that_it_can_repair() {
+        use crate::accounts::AccountProfile;
+        use crate::poller::PollError;
+        let work = AccountProfile {
+            id: "account_1".into(),
+            config_dir: "C:\\codex-work".into(),
+            ..Default::default()
+        };
+        let directory = Some(std::path::PathBuf::from("C:\\codex-work"));
+        for error in [
+            PollError::AuthRequired,
+            PollError::TokenExpired,
+            PollError::NoCredentials,
+            PollError::HttpStatus(401),
+        ] {
+            assert_eq!(
+                codex_login_directory(ProviderId::Codex, &work, error),
+                directory
+            );
+            assert_eq!(
+                codex_login_directory(ProviderId::Claude, &work, error),
+                None
+            );
+        }
+        for error in [PollError::NetworkError, PollError::HttpStatus(429)] {
+            assert_eq!(codex_login_directory(ProviderId::Codex, &work, error), None);
+        }
+        let custom = AccountProfile {
+            credentials_path: "C:\\codex-work\\exported.json".into(),
+            ..work
+        };
+        assert_eq!(
+            codex_login_directory(ProviderId::Codex, &custom, PollError::AuthRequired),
+            None
+        );
+    }
 
     #[test]
     fn status_explains_http_failure_and_correct_recovery_action() {

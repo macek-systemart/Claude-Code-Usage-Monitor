@@ -1803,6 +1803,15 @@ impl DataContext {
             &format!("{name}.credits.available"),
             credits.is_some() as u8 as f64,
         );
+        let banked_resets = usage.and_then(|usage| usage.banked_resets);
+        self.insert(
+            &format!("{name}.banked_resets.count"),
+            banked_resets.unwrap_or(0) as f64,
+        );
+        self.insert(
+            &format!("{name}.banked_resets.available"),
+            banked_resets.is_some() as u8 as f64,
+        );
         // The single figure a badge should show: whatever is closest to its
         // limit. A provider can switch a window off entirely -- Codex has its
         // five-hour window disabled -- so binding a badge to one window alone

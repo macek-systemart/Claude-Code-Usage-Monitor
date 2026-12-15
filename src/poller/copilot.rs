@@ -261,6 +261,7 @@ fn copilot_usage_from_user(response: CopilotUserResponse) -> Option<UsageData> {
         weekly_label: Some("30d".into()),
         monthly: Some(window),
         credits: None,
+        banked_resets: None,
         stale: false,
         ..Default::default()
     })

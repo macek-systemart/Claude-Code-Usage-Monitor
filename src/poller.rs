@@ -290,6 +290,7 @@ mod opencode;
 mod retry_after;
 mod windows_credentials;
 
+pub use codex::start_codex_login;
 pub use retry_after::retry_delay_ms;
 
 struct ProviderPoller {

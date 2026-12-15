@@ -131,6 +131,7 @@ fn named_account_bindings_show_independent_usage_and_errors() {
                     percentage: 25.0,
                     resets_at: None,
                 },
+                banked_resets: Some(2),
                 ..Default::default()
             }),
             error: None,
@@ -178,6 +179,18 @@ fn named_account_bindings_show_independent_usage_and_errors() {
         evaluate("accounts.codex.work.selected", &context).unwrap(),
         1.0
     );
+    assert_eq!(
+        format_template("{accounts.codex.personal.banked_resets.count:0}", &context),
+        "2"
+    );
+    for (binding, expected) in [
+        ("accounts.codex.personal.banked_resets.available", 1.0),
+        ("accounts.codex.work.banked_resets.available", 0.0),
+        ("accounts.codex.work.banked_resets.count", 0.0),
+        ("claude.banked_resets.available", 0.0),
+    ] {
+        assert_eq!(evaluate(binding, &context).unwrap(), expected, "{binding}");
+    }
     assert!(
         !data.is_empty(),
         "a healthy unselected account still has usable data"
@@ -798,6 +811,7 @@ fn usage_lines_handle_loading_errors_missing_resets_and_language() {
             weekly_label: None,
             monthly: None,
             credits: None,
+            banked_resets: None,
             stale: false,
             ..Default::default()
         },
@@ -1281,6 +1295,7 @@ fn reset_stats_and_duration_formats_are_available_to_every_provider() {
             weekly_label: None,
             monthly: None,
             credits: None,
+            banked_resets: None,
             stale: false,
             ..Default::default()
         },

@@ -12,6 +12,7 @@ fn usage_with_session_percent(percentage: f64) -> UsageData {
         weekly_label: None,
         monthly: None,
         credits: None,
+        banked_resets: None,
         stale: false,
         ..Default::default()
     }
