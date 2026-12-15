@@ -83,11 +83,28 @@ jobs:
         shell: pwsh
         run: |
           .\wingetcreate.exe update `
-            --submit `
-            --token $env:WINGETCREATE_GITHUB_TOKEN `
+            --out manifests-out `
             --urls $env:PACKAGE_URL `
             --version $env:PACKAGE_VERSION `
             $env:WINGET_PACKAGE_ID
+          if ($LASTEXITCODE -ne 0) { throw 'Generating the WinGet manifest failed.' }
+
+          # The published manifest still links to the account's former name, whose
+          # profile page is gone, and WinGet rejects manifests with dead links.
+          $manifests = @(Get-ChildItem manifests-out -Recurse -Filter *.yaml)
+          if ($manifests.Count -eq 0) { throw 'No WinGet manifest was generated.' }
+          foreach ($file in $manifests) {
+            $text = [IO.File]::ReadAllText($file.FullName)
+            $text = $text -replace 'github\.com/macekkrystof(?=[/\s])', "github.com/${{ github.repository_owner }}"
+            [IO.File]::WriteAllText($file.FullName, $text)
+          }
+
+          .\wingetcreate.exe submit `
+            --no-open `
+            --prtitle "New version: $env:WINGET_PACKAGE_ID version $env:PACKAGE_VERSION" `
+            --token $env:WINGETCREATE_GITHUB_TOKEN `
+            $manifests[0].DirectoryName
+          if ($LASTEXITCODE -ne 0) { throw 'Submitting the WinGet manifest failed.' }
 
   chocolatey:
     needs: build
