@@ -465,6 +465,8 @@ fn codex_login_command(directory: &Path) -> Command {
         // Keep the window open on failure so the reason can be read.
         .raw_arg("/d /c codex login || pause")
         .env("CODEX_HOME", directory)
+        // Only run the codex on PATH, never one in the current directory.
+        .env("NoDefaultCurrentDirectoryInExePath", "1")
         .creation_flags(CREATE_NEW_CONSOLE);
     command
 }
@@ -546,9 +548,17 @@ mod tests {
     fn login_targets_the_account_directory_instead_of_the_inherited_one() {
         let directory = Path::new("C:\\account-tests\\work");
         let command = codex_login_command(directory);
-        assert!(command
-            .get_envs()
-            .any(|(name, value)| name == "CODEX_HOME" && value == Some(directory.as_os_str())));
+        for (variable, expected) in [
+            ("CODEX_HOME", directory.as_os_str()),
+            ("NoDefaultCurrentDirectoryInExePath", "1".as_ref()),
+        ] {
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(name, value)| name == variable && value == Some(expected)),
+                "{variable}"
+            );
+        }
     }
 
     fn usage_from_json(json: &str) -> UsageData {
